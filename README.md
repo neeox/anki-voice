@@ -4,13 +4,15 @@ Anki Voice listens for a few English commands and controls the Anki Desktop revi
 
 ## Try it with the practice deck
 
+Anki Voice requires Python 3.10 or newer, `uv`, Anki with AnkiConnect, and PipeWire's `pw-record`. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
+
 Open Anki, then run this from the project directory.
 
 ```sh
 ./anki-voice
 ```
 
-The first run installs the Python dependencies in `.venv` and downloads the English model to `.models`. Subsequent review sessions run offline.
+The launcher uses `uv` to sync the runtime dependencies in `.venv`. The listener downloads the English model to `.models` the first time it needs it.
 
 | Say | Action |
 | --- | --- |
@@ -35,3 +37,14 @@ Try **turn → good → undo → turn → hard** after starting the practice rev
 - The terminal shows how long Anki took after the command was detected. The time from the end of the spoken word also includes microphone capture and recognition.
 
 Anki Voice uses the AnkiConnect endpoint at `127.0.0.1:8765/api/v1`. If you enabled an API key, set `ANKI_CONNECT_API_KEY` in the launch environment.
+
+## Development
+
+```sh
+uv sync
+uv run python -m unittest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+The first `uv sync` generates `uv.lock`. Run `uv run ruff format .` to apply formatting. Use `uv add` to change dependencies and `uv lock` to update the lockfile.

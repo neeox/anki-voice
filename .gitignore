@@ -1,0 +1,5 @@
+.models/
+.ruff_cache/
+.venv/
+.anki-voice.lock
+__pycache__/

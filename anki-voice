@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+case "${1:-}" in
+    -h|--help) exec python3 "$project_dir/anki_voice.py" "$@" ;;
+esac
+
+exec 9>"$project_dir/.anki-voice.lock"
+if ! flock -n 9; then
+    printf '%s\n' "Anki Voice is already running." >&2
+    exit 1
+fi
+
+exec uv run --project "$project_dir" --no-dev "$project_dir/anki_voice.py" "$@"
