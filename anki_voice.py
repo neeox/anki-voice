@@ -56,10 +56,10 @@ def ensure_model():
                 name = Path(member.name).name
                 if not member.isfile() or name not in MODEL_ASSETS:
                     continue
-                with (
-                    archive.extractfile(member) as source,
-                    (staging / name).open("wb") as destination,
-                ):
+                source = archive.extractfile(member)
+                if source is None:
+                    raise RuntimeError(f"Could not read {name!r} from the English model download.")
+                with source, (staging / name).open("wb") as destination:
                     shutil.copyfileobj(source, destination)
         if not all((staging / name).is_file() for name in MODEL_ASSETS):
             raise RuntimeError("The download did not contain all the English model files.")
@@ -68,6 +68,7 @@ def ensure_model():
 
 
 def load_recognizer():
+    # Keep --help usable before the speech dependencies are installed.
     import sentencepiece
     import sherpa_onnx
 
@@ -90,7 +91,10 @@ def load_recognizer():
                 output.write(" ".join(tokens) + "\n")
 
         return sherpa_onnx.OnlineRecognizer.from_transducer(
-            **{key: str(MODEL_DIR / name) for key, name in MODEL_FILES.items()},
+            tokens=str(MODEL_DIR / MODEL_FILES["tokens"]),
+            encoder=str(MODEL_DIR / MODEL_FILES["encoder"]),
+            decoder=str(MODEL_DIR / MODEL_FILES["decoder"]),
+            joiner=str(MODEL_DIR / MODEL_FILES["joiner"]),
             decoding_method="modified_beam_search",
             hotwords_file=str(hotwords),
             hotwords_score=1.2,
@@ -150,6 +154,15 @@ def apply_command(reviewer, command, *, verbose=False):
     except AnkiError as error:
         print(f"Anki: {error}", file=sys.stderr, flush=True)
         return
+    except Exception as error:  # noqa: BLE001
+        # Report failures now and keep listening. The review state is unknown, so drop undo.
+        reviewer.last_rating = None
+        print(
+            f"Anki: unexpected {type(error).__name__} during {command!r}: {error}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return
     if message:
         elapsed = (monotonic() - started) * 1_000
         print(f"{message} [{elapsed:.0f} ms after detection]", flush=True)
@@ -181,22 +194,20 @@ def listen(args):
                 for spoken in microphone_commands(
                     recognizer, recorder, args.threshold, verbose=args.verbose
                 ):
-                    command = SPOKEN_COMMANDS.get(spoken)
-                    if command is None:
-                        continue
+                    command = SPOKEN_COMMANDS[spoken]
                     if args.verbose or args.dry_run:
                         mapping = f" → {command}" if spoken != command else ""
                         print(f"Heard {spoken!r}{mapping}.", flush=True)
                     if args.dry_run:
                         continue
-                    if pending:
-                        if not pending.done():
-                            print(
-                                "Anki is still processing. Say the command again when it finishes.",
-                                flush=True,
-                            )
-                            continue
-                        pending.result()
+                    # Pause and resume wait their turn so they always take effect.
+                    busy = pending and not pending.done()
+                    if busy and command not in ("pause", "resume"):
+                        print(
+                            "Anki is still processing. Say the command again when it finishes.",
+                            flush=True,
+                        )
+                        continue
                     pending = actions.submit(apply_command, reviewer, command, verbose=args.verbose)
         finally:
             if recorder.poll() is None:

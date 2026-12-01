@@ -103,7 +103,7 @@ class VoiceReview:
         if command == "resume":
             self.paused = False
             return "Listening."
-        if self.paused or command not in COMMANDS:
+        if self.paused:
             return None
 
         try:

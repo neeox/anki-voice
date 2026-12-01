@@ -47,4 +47,4 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The first `uv sync` generates `uv.lock`. Run `uv run ruff format .` to apply formatting. Use `uv add` to change dependencies and `uv lock` to update the lockfile.
+Run `uv run ruff format .` to apply formatting. Use `uv add` to change dependencies and `uv lock` to update the lockfile.

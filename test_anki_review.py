@@ -2,7 +2,8 @@ import io
 import json
 import unittest
 from contextlib import redirect_stderr
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
+from urllib.error import HTTPError, URLError
 
 from anki_review import PRACTICE_DECK, AnkiClient, AnkiError, VoiceReview
 
@@ -63,6 +64,48 @@ class AnkiOperationTests(unittest.TestCase):
         with self.assertRaisesRegex(AnkiError, "Stale card"):
             client.perform("reviewer.answer", rating="good")
         self.assertEqual(client.call.call_count, 2)
+
+    def test_stops_polling_after_deadline(self):
+        client = AnkiClient()
+        client.call = Mock(side_effect=[{"operationId": "job"}, {"state": "running"}])
+
+        with (
+            patch("anki_review.monotonic", side_effect=[0, 1, 3]),
+            patch("anki_review.sleep"),
+            self.assertRaisesRegex(AnkiError, "still processing"),
+        ):
+            client.perform("reviewer.answer", rating="good")
+        self.assertEqual(client.call.call_count, 2)
+
+    def test_reports_transport_errors(self):
+        http_error = HTTPError("url", 401, "Unauthorized", {}, io.BytesIO())
+        self.addCleanup(http_error.close)
+        for error, message in (
+            (http_error, "HTTP 401"),
+            (URLError("refused"), "unavailable"),
+            (TimeoutError(), "unavailable"),
+        ):
+            with self.subTest(error=error):
+                client = AnkiClient()
+                client.opener = Mock()
+                client.opener.open.side_effect = error
+                with self.assertRaisesRegex(AnkiError, message):
+                    client.call("reviewer.get")
+
+    def test_reports_unusable_replies(self):
+        for body, message in (
+            (b"not json", "invalid response"),
+            (b"[]", "unexpected response"),
+            (b'{"id": 2, "result": {}}', "unexpected response"),
+            (b'{"id": 1, "error": {"message": "Stale card"}}', "Stale card"),
+            (b'{"id": 1, "result": null}', "unexpected result"),
+        ):
+            with self.subTest(body=body):
+                client = AnkiClient()
+                client.opener = Mock()
+                client.opener.open.return_value = io.BytesIO(body)
+                with self.assertRaisesRegex(AnkiError, message):
+                    client.call("reviewer.get")
 
 
 class VoiceReviewTests(unittest.TestCase):
